@@ -1,8 +1,14 @@
-# ColdChainMonitor
+# ColdChain
 
-O ColdChainMonitor monitora a temperatura de câmaras frias, depósitos refrigerados e caminhões baú. Em cada lugar fica uma placa ESP32 com um sensor de temperatura, que manda as leituras para uma API. A API guarda o histórico e avisa quando a temperatura passa dos limites definidos para aquela unidade. Pelo navegador (ou pelo celular) dá para acompanhar tudo num painel com gráficos e alertas.
+O ColdChain monitora a temperatura de câmaras frias, depósitos refrigerados e caminhões baú. Em cada lugar fica uma placa ESP32 com um sensor de temperatura, que manda as leituras para uma API. A API guarda o histórico e avisa quando a temperatura passa dos limites definidos para aquela unidade. Pelo navegador (ou pelo celular) dá para acompanhar tudo num painel com gráficos e alertas.
 
 É um SaaS: várias empresas usam o mesmo sistema, mas cada usuário só vê os dados da empresa dele.
+
+Projeto desenvolvido como Trabalho de Conclusão de Curso em Ciências da Computação no Centro Universitário UNIFACVEST (Lages/SC), 2026.
+Autor: Adrian Pereira Barros. Orientador: Willen Leollato Carneiro.
+
+**Sistema publicado:** [https://coldchain-web-18mv.onrender.com/]
+A API roda no plano gratuito do Render e dorme após 15 minutos sem acesso; o primeiro acesso depois disso demora mais para carregar.
 
 ## Como as partes se conectam
 
@@ -28,7 +34,7 @@ O repositório tem três pastas, uma para cada parte:
 
 ## Firmware (ESP32)
 
-A placa lê o sensor de tempos em tempos e joga fora as leituras de erro do DS18B20 (-127 °C e 85 °C, que são os valores que ele devolve quando algo dá errado).
+A placa lê o sensor a cada 5 segundos e joga fora as leituras de erro do DS18B20 (-127 °C e 85 °C, que são os valores que ele devolve quando algo dá errado).
 
 Cada placa é identificada pelo endereço MAC e manda junto com cada leitura a sua chave, gerada quando ela é cadastrada no sistema. A mensagem fica assim: `{ key, temperatura, timestamp }`. O horário vem do NTP, em UTC.
 
@@ -104,6 +110,8 @@ Tudo isso acontece numa transação só: a API fecha o vínculo anterior, abre o
 | Placas | `/devices`, `/devices/unbound`, `/devices/bind`, `/devices/:id/unbind`, `/devices/:id/deactivate`, `/devices/:id/activate`, `/devices/:id/key` |
 | Alertas | `GET /alerts`, `PATCH /alerts/:id/resolve` |
 | Telemetria | `POST /telemetry/readings` e o assinante MQTT |
+| Tempo real | `GET /events` (Server-Sent Events) |
+| Saúde | `GET /health` (pública: estado do banco e do MQTT) |
 
 ## Web
 
@@ -135,19 +143,21 @@ Se a temperatura sair da faixa, aparece um alerta que vai acompanhando a situaç
 
 ## Rodando o projeto
 
+Pré-requisitos: Node.js 22 ou mais novo, Docker (com Docker Compose) e PlatformIO para o firmware.
+
 ```bash
 # API (pasta api/)
-cp .env.example .env          
+cp .env.example .env          # troque as senhas de exemplo; SEED_MASTER_* define o login do MASTER
 docker compose up -d          # sobe o PostgreSQL (porta 5433) e o Mosquitto (1883)
 npm install
 npx prisma migrate dev        # cria as tabelas
 npx prisma db seed            # cria a empresa base e o usuário MASTER
-npm run dev
+npm run dev                   # API em http://localhost:3334 (PORT no .env)
 
 # Web (pasta web/)
-cp .env.example .env          # em API_PROXY_TARGET, coloque a porta da API
+cp .env.example .env          # API_PROXY_TARGET deve usar a mesma porta da API (3334 por padrão)
 npm install
-npm run dev                   # as chamadas para /api são repassadas para a API
+npm run dev                   # abre em http://localhost:5173; as chamadas para /api vão para a API
 
 # Firmware (pasta firmware/)
 cp include/secrets.example.h include/secrets.h   # broker e conta das placas (Wi-Fi e chave vão pelo portal)
@@ -155,3 +165,25 @@ pio run -t upload
 ```
 
 As variáveis de ambiente de cada parte estão documentadas em `api/.env.example`, `web/.env.example` e `firmware/include/secrets.example.h`.
+
+## Testes
+
+```bash
+# Web (pasta web/)
+npm test                      # testes unitários (Vitest)
+npm run test:e2e              # fluxo completo com Playwright; usa a API e o Postgres locais
+```
+
+Na primeira vez, rode `npx playwright install chromium`. Mais detalhes em [`web/README.md`](web/README.md).
+
+## Produção
+
+- API e painel no Render, configurados pelo [`render.yaml`](render.yaml). Os segredos ficam só no painel do Render.
+- Banco no Supabase (PostgreSQL) e broker MQTT na EMQX Cloud Serverless, com TLS.
+- As migrations são aplicadas da máquina do desenvolvedor antes do deploy, com `npm run migrate:deploy` na pasta `api/`.
+
+## Documentação
+
+- [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): visão geral do sistema.
+- [`docs/api/README.md`](docs/api/README.md): documentação completa da API, por assunto.
+- [`firmware/README.md`](firmware/README.md) e [`web/README.md`](web/README.md): detalhes de cada parte.
